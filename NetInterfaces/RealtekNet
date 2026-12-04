@@ -1,0 +1,4 @@
+# Realtek wired Ethernet
+device=realteknet.device
+unit=0
+configure=dhcp
