@@ -13,7 +13,7 @@ enum {
     RTL_RX_BUFFERS = 2 * RTL_RING_BYTES,
     RTL_TX_BUFFERS = RTL_RX_BUFFERS + RTL_RING_COUNT * RTL_BUFFER_SIZE,
     RTL_DMA_SIZE = RTL_TX_BUFFERS + RTL_RING_COUNT * RTL_BUFFER_SIZE,
-    // Generous: descriptor rings need 256 bytes. The 8139 path may lay this block out differently.
+    // Generous: descriptor rings need 256 bytes. 8139 mode uses RTL_RX_BUFFERS for its one buffer.
     RTL_DMA_ALIGN = 4096
 };
 
@@ -26,6 +26,8 @@ BOOL rtlUpdateLink(struct RtlHardware* nic);
 BOOL rtlInterrupt(struct RtlHardware* nic);
 BOOL rtlTransmit(struct RtlHardware* nic, unsigned length);
 unsigned rtlTxCompleted(struct RtlHardware* nic);
+// Whether the completed frame in this slot failed to go out.
+BOOL rtlTxFailed(struct RtlHardware* nic, unsigned index);
 // Returns -1 when nothing is pending, 0 for a bad frame, otherwise the frame length. A vanished
 // controller is detected by rtlUpdateLink().
 int rtlReceive(struct RtlHardware* nic, UBYTE** packet);

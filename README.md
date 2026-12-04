@@ -5,9 +5,9 @@ using pcie.library. One driver is meant to cover the family: the 8139 and 8139C+
 cards, the 810x PCI Express 100 Mbit chips, and the 8169 and 8168/8111 gigabit
 controllers.
 
-**It does not work yet.** This is the starting skeleton: it builds, finds the
-controllers and reads their address, but cannot send or receive. `OpenDevice()` fails.
-That much has been checked on QEMU's `rtl8139`; nothing has been tried on real hardware.
+**Early, and only tested under emulation.** The 8139C+ works on QEMU's `rtl8139`, as does
+the original 8139's mode on that same emulated chip (using a test build option). Nothing has
+been tried on real hardware, and QEMU emulates none of the other chips.
 
 `RealtekNetInfo` lists each Realtek Ethernet controller with its PCI revision, chip
 version, MAC address and link state. Its output from real machines is useful.
@@ -19,12 +19,24 @@ Build with the m68k-amigaos toolchain using `cmake -S . -B build` and
 
 | Controllers | Status |
 |---|---|
-| 8139, 8100 (`10ec:8139`, revision below `0x20`) | Not implemented |
-| 8139C+ (`10ec:8139`, revision `0x20`; QEMU `rtl8139`) | Not implemented |
-| 810x PCI Express (`10ec:8136`) | Not implemented |
-| 8169, 8110 (`10ec:8169`, `8167`) | Not implemented |
-| 8168, 8111, 8411 (`10ec:8168`, `8161`) | Not implemented |
+| 8139, 8100 (`10ec:8139`, revision below `0x20`) | Written; run only on QEMU's 8139C+ forced into this mode |
+| 8139C+ (`10ec:8139`, revision `0x20`; QEMU `rtl8139`) | Passes the tests below under QEMU |
+| 810x PCI Express (`10ec:8136`) | Written, never run; do not expect it to work yet |
+| 8169, 8110 (`10ec:8169`, `8167`) | Written, never run; do not expect it to work yet |
+| 8168, 8111, 8411 (`10ec:8168`, `8161`) | Written, never run; do not expect it to work yet |
 | 8125, 8126 (2.5 and 5 Gbit) | Later, if wanted |
+
+Tested under QEMU 10 in both modes: sana2loop's SanaInfo, SanaConform and an ARP exchange;
+600 pings with offline/online cycles, before and after unloading the driver; stopping the
+controller when the machine reboots; and with Roadshow 1.15, DHCP, ping, a 32 MB download and
+upload with matching SHA-256, then a network shutdown, restart and second download. A temporary
+test build also sent raw frames of 1514 to 1518 bytes (1519 is refused) and forced occasional
+transmit failures: each was reported to the sender and traffic carried on.
+
+## Installing with Roadshow
+
+Copy `realteknet.device` to `DEVS:Networks/` and `NetInterfaces/RealtekNet` to
+`DEVS:NetInterfaces/`.
 
 ## Development
 

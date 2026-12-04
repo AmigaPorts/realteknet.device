@@ -1,37 +1,133 @@
 /* SPDX-License-Identifier: MPL-2.0
- * Not implemented yet: see PLAN.md. rtlQuiesce() fails, so OpenDevice() fails cleanly and
- * bus mastering is never enabled.
+ * Reset, interrupts, station address and link, common to every chip. Moving packets is done by
+ * rtl8139.c (one receive buffer, four transmit slots) or rings.c (descriptor rings).
  */
-#include "transport.h"
+#include "internal.h"
+
+enum {
+    RESET_POLLS = 800,
+    POLL_MICROS = 100,
+    HALT_POLLS = 10000,
+    INTERRUPTS = RTL_INT_ROK | RTL_INT_RER | RTL_INT_TOK | RTL_INT_TER | RTL_INT_RX_OVERFLOW | RTL_INT_LINK_CHANGE |
+        RTL_INT_RX_FIFO_OVERFLOW,
+};
+
+static void beginReset(struct RtlHardware* nic)
+{
+    write16(nic, RTL_INTR_MASK, 0);
+    // Take an 8139C+ out of ring mode. The original 8139 has no such register, and later chips
+    // keep chip-specific settings in it.
+    if (nic->family == RTL_8139CPLUS) {
+        write16(nic, RTL_CPLUS_CMD, 0);
+    }
+    write8(nic, RTL_CHIP_CMD, RTL_CMD_RESET);
+}
+
+// A software reset stops both DMA engines and leaves the PHY alone.
+static BOOL reset(struct RtlHardware* nic)
+{
+    beginReset(nic);
+    for (unsigned i = 0; i < RESET_POLLS; ++i) {
+        if (!(read8(nic, RTL_CHIP_CMD) & RTL_CMD_RESET)) {
+            write16(nic, RTL_INTR_STATUS, 0xffff);
+            return TRUE;
+        }
+        nic->delay(nic->context, POLL_MICROS);
+    }
+    return FALSE;
+}
 
 BOOL rtlSetAddress(struct RtlHardware* nic, const UBYTE address[6])
 {
-    (void)nic;
-    (void)address;
-    return FALSE;
+    if (!nic->registers) {
+        return FALSE;
+    }
+
+    ULONG low = (ULONG)address[0] | (ULONG)address[1] << 8 | (ULONG)address[2] << 16 | (ULONG)address[3] << 24;
+    ULONG high = (ULONG)address[4] | (ULONG)address[5] << 8;
+
+    // The ID registers take only 32-bit writes, with configuration writes unlocked.
+    write8(nic, RTL_CFG9346, RTL_CFG9346_UNLOCK);
+    write32(nic, RTL_IDR0, low);
+    write32(nic, RTL_IDR0 + 4, high);
+    write8(nic, RTL_CFG9346, RTL_CFG9346_LOCK);
+
+    return read32(nic, RTL_IDR0) == low && (read32(nic, RTL_IDR0 + 4) & 0xffff) == high;
 }
 
+// Stop whatever firmware or an earlier user left running, before bus mastering is allowed.
 BOOL rtlQuiesce(struct RtlHardware* nic)
 {
-    (void)nic;
-    return FALSE;
+    if (!nic->registers || !nic->delay) {
+        return FALSE;
+    }
+    return reset(nic);
 }
 
+// Stop the controller on the way into a reboot: register accesses only, with no waiting on
+// timer.device, so this may run with interrupts disabled.
 void rtlHalt(struct RtlHardware* nic)
 {
-    (void)nic;
+    if (!nic->device || !nic->registers) {
+        return;
+    }
+
+    struct Library* PCIEBase = nic->pci;
+
+    nic->online = FALSE;
+    beginReset(nic);
+    for (unsigned i = 0; i < HALT_POLLS && (read8(nic, RTL_CHIP_CMD) & RTL_CMD_RESET); ++i) {
+    }
+    // A reset need not reload the factory address, and the next system reads it from here.
+    (void)rtlSetAddress(nic, nic->mac);
+
+    // With bus mastering off the controller cannot reach memory, whatever else it does.
+    pci_write_config_word(4, pci_read_config_word(4, nic->device) & ~4, nic->device);
 }
 
 BOOL rtlStart(struct RtlHardware* nic, const UBYTE address[6])
 {
-    (void)nic;
-    (void)address;
-    return FALSE;
+    if (!nic->dma || !nic->delay || nic->engines) {
+        return FALSE;
+    }
+
+    nic->engines = TRUE;
+    if (!reset(nic) || !rtlSetAddress(nic, address)) {
+        return FALSE;
+    }
+
+    nic->rx_consumer = 0;
+    nic->rx_offset = 0;
+    nic->rx_length = 0;
+    nic->tx_producer = 0;
+    nic->tx_consumer = 0;
+    nic->tx_halted = FALSE;
+
+    if (!(usesRings(nic) ? ringStart(nic) : buffer8139Start(nic))) {
+        return FALSE;
+    }
+
+    nic->online = TRUE;
+    write16(nic, RTL_INTR_MASK, INTERRUPTS);
+    return rtlUpdateLink(nic);
 }
 
 BOOL rtlStop(struct RtlHardware* nic)
 {
-    return !nic->engines;
+    if (!nic->engines) {
+        return TRUE;
+    }
+
+    // Offline first, so the interrupt server cannot unmask again.
+    nic->online = FALSE;
+    write16(nic, RTL_INTR_MASK, 0);
+    if (!reset(nic)) {
+        return FALSE;
+    }
+
+    nic->engines = FALSE;
+    (void)rtlSetAddress(nic, nic->mac);
+    return TRUE;
 }
 
 BOOL rtlUpdateLink(struct RtlHardware* nic)
@@ -49,33 +145,66 @@ BOOL rtlUpdateLink(struct RtlHardware* nic)
 
 BOOL rtlInterrupt(struct RtlHardware* nic)
 {
-    (void)nic;
-    return FALSE;
+    if (!nic->online) {
+        return FALSE;
+    }
+
+    UWORD status = read16(nic, RTL_INTR_STATUS);
+
+    if (status == 0xffff || !(status & INTERRUPTS)) {
+        return FALSE;
+    }
+
+    // A message-signalled interrupt is only raised again once nothing enabled is pending, so mask
+    // while acknowledging: an event that slips in between then raises a new one on unmasking.
+    write16(nic, RTL_INTR_MASK, 0);
+    write16(nic, RTL_INTR_STATUS, status);
+    write16(nic, RTL_INTR_MASK, INTERRUPTS);
+    return TRUE;
 }
 
 BOOL rtlTransmit(struct RtlHardware* nic, unsigned length)
 {
-    (void)nic;
-    (void)length;
-    return FALSE;
+    if (!nic->online || length < ETHERNET_HEADER || length > ETHERNET_MAXIMUM) {
+        return FALSE;
+    }
+    return usesRings(nic) ? ringTransmit(nic, length) : buffer8139Transmit(nic, length);
 }
 
 unsigned rtlTxCompleted(struct RtlHardware* nic)
 {
-    (void)nic;
-    return 0;
+    if (!nic->online) {
+        return 0;
+    }
+    return usesRings(nic) ? ringTxCompleted(nic) : buffer8139TxCompleted(nic);
+}
+
+BOOL rtlTxFailed(struct RtlHardware* nic, unsigned index)
+{
+    if (!nic->online) {
+        return FALSE;
+    }
+    return usesRings(nic) ? ringTxFailed(nic, index) : buffer8139TxFailed(nic, index);
 }
 
 int rtlReceive(struct RtlHardware* nic, UBYTE** packet)
 {
-    (void)nic;
-    (void)packet;
-    return -1;
+    if (!nic->online) {
+        return -1;
+    }
+    return usesRings(nic) ? ringReceive(nic, packet) : buffer8139Receive(nic, packet);
 }
 
 void rtlReleaseReceive(struct RtlHardware* nic)
 {
-    (void)nic;
+    if (!nic->online) {
+        return;
+    }
+    if (usesRings(nic)) {
+        ringReleaseReceive(nic);
+    } else {
+        buffer8139ReleaseReceive(nic);
+    }
 }
 
 UBYTE* rtlTxBuffer(struct RtlHardware* nic, unsigned index)

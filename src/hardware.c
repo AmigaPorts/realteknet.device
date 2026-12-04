@@ -24,9 +24,9 @@ const char* rtlFamilyName(enum RtlFamily family)
     }
 }
 
-static BOOL isGigabit(enum RtlFamily family)
+static BOOL reportsPhyStatus(enum RtlFamily family)
 {
-    return family == RTL_GIGABIT_PCI || family == RTL_GIGABIT_PCIE;
+    return family == RTL_PCIE_FAST || family == RTL_GIGABIT_PCI || family == RTL_GIGABIT_PCIE;
 }
 
 // The register block sits in a different BAR from chip to chip: take the first memory one.
@@ -54,6 +54,13 @@ BOOL openRtl(struct RtlHardware* nic, struct Library* PCIEBase, struct pci_dev* 
     UBYTE revision = pci_read_config_byte(8, device);
     enum RtlFamily family = rtlFamily(device, revision);
     ULONG address, size;
+
+#ifdef RTL_TEST_FORCE_8139
+    // Emulation only: QEMU's card is always a C+, which also runs the original mode.
+    if (family == RTL_8139CPLUS) {
+        family = RTL_8139;
+    }
+#endif
 
     if (family == RTL_NONE || !(pci_read_config_word(4, device) & 2) ||
         !findRegisters(PCIEBase, device, &address, &size)) {
@@ -130,7 +137,7 @@ BOOL readRtlLink(const struct RtlHardware* nic, struct RtlLink* link)
 
     link->megabits = 0;
     link->full_duplex = FALSE;
-    if (isGigabit(nic->family) || nic->family == RTL_PCIE_FAST) {
+    if (reportsPhyStatus(nic->family)) {
         UBYTE status = pci_inb(nic->registers + RTL_PHY_STATUS);
 
         link->up = !!(status & RTL_PHY_LINK);
@@ -144,7 +151,17 @@ BOOL readRtlLink(const struct RtlHardware* nic, struct RtlLink* link)
         link->up = !(status & RTL_MEDIA_LINK_FAIL);
         if (link->up) {
             link->megabits = (status & RTL_MEDIA_SPEED_10) ? 10 : 100;
-            link->full_duplex = !!(pci_inw(nic->registers + RTL_BASIC_MODE_CONTROL) & RTL_BMCR_FULL_DUPLEX);
+            UWORD control = pci_inw(nic->registers + RTL_BASIC_MODE_CONTROL);
+
+            // With auto-negotiation the control register does not show what was agreed.
+            if (control & RTL_BMCR_AUTONEGOTIATE) {
+                UWORD common =
+                    pci_inw(nic->registers + RTL_ADVERTISEMENT) & pci_inw(nic->registers + RTL_LINK_PARTNER);
+
+                link->full_duplex = !!(common & (link->megabits == 100 ? RTL_ABILITY_100_FULL : RTL_ABILITY_10_FULL));
+            } else {
+                link->full_duplex = !!(control & RTL_BMCR_FULL_DUPLEX);
+            }
         }
     }
     return TRUE;

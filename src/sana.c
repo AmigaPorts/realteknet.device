@@ -222,7 +222,9 @@ BOOL performIO(struct RtlUnit* unit, struct IOSana2Req* request)
                 .SizeSupplied = length,
                 .AddrFieldSize = 48,
                 .MTU = 1500,
-                .BPS = unit->hardware.speed ? unit->hardware.speed : 1000000000,
+                .BPS = unit->hardware.speed ? unit->hardware.speed
+                    : unit->hardware.family == RTL_GIGABIT_PCI || unit->hardware.family == RTL_GIGABIT_PCIE ? 1000000000
+                    : 100000000,
                 .HardwareType = S2WireType_Ethernet,
             };
 
@@ -497,8 +499,10 @@ static BOOL deliverPacket(struct RtlUnit* unit, struct RtlOpener* opener, struct
 void receivePackets(struct RtlUnit* unit)
 {
     struct RtlHardware* nic = &unit->hardware;
+    unsigned handled;
+
     // Bound each batch so a saturated link cannot starve control/abort requests.
-    for (unsigned i = 0; i < RTL_RING_COUNT; ++i) {
+    for (handled = 0; handled < RTL_RING_COUNT; ++handled) {
         UBYTE* packet;
         int length = rtlReceive(nic, &packet);
 
@@ -549,6 +553,36 @@ void receivePackets(struct RtlUnit* unit)
         }
         rtlReleaseReceive(nic);
     }
+
+    // More may be waiting, and their interrupt has already been acknowledged: come back for them.
+    if (handled == RTL_RING_COUNT) {
+        struct ExecBase* SysBase = unit->base->exec_base;
+
+        Signal(&unit->task, 1UL << unit->irq_signal);
+    }
+}
+
+// An original 8139 stops transmitting after a failed frame. Whatever was queued behind it will
+// not go out, so fail those requests and start the controller again.
+static void restartController(struct RtlUnit* unit)
+{
+    struct ExecBase* SysBase = unit->base->exec_base;
+
+    for (unsigned i = 0; i < RTL_RING_COUNT; ++i) {
+        Disable();
+        struct IOSana2Req* request = unit->transmit[i];
+
+        unit->transmit[i] = NULL;
+        if (request) {
+            replyRequest(unit, request, S2ERR_TX_FAILURE, S2WERR_RCVREL_HDW_ERR);
+        }
+        Enable();
+    }
+
+    unit->transmit_age = 0;
+    if (!rtlStop(&unit->hardware) || !rtlStart(&unit->hardware, unit->address)) {
+        unit->failed = TRUE;
+    }
 }
 
 void transmitPackets(struct RtlUnit* unit)
@@ -561,18 +595,28 @@ void transmitPackets(struct RtlUnit* unit)
         unit->transmit_age = 0;
     }
     while (completed--) {
+        BOOL failed = rtlTxFailed(nic, nic->tx_consumer);
+
         Disable();
         struct IOSana2Req* request = unit->transmit[nic->tx_consumer];
 
         unit->transmit[nic->tx_consumer] = NULL;
         nic->tx_consumer = (nic->tx_consumer + 1) % nic->tx.size;
-        if (request) {
+        if (request && failed) {
+            replyRequest(unit, request, S2ERR_TX_FAILURE, S2WERR_TOO_MANY_RETRIES);
+        } else if (request) {
             ++unit->stats.PacketsSent;
             accountPacket(unit, request->ios2_PacketType,
                 request->ios2_DataLength + ((request->ios2_Req.io_Flags & SANA2IOF_RAW) ? 0 : 14), TRUE, FALSE);
             replyRequest(unit, request, 0, 0);
         }
         Enable();
+    }
+    if (nic->tx_halted) {
+        restartController(unit);
+        if (unit->failed) {
+            return;
+        }
     }
     while (nic->link && (nic->tx_producer + 1) % nic->tx.size != nic->tx_consumer) {
         Disable();

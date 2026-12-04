@@ -4,9 +4,12 @@
   from [intelgigabit.device](https://github.com/AmigaPorts/intelgigabit.device) (MPL-2.0,
   revision `972e1b3`), which builds on virtionet.device, i219.device and bcm5720.device, all MPL-2.0.
 - `src/devices.c` is written by hand; identifiers were checked against the pci.ids database.
-- The few register offsets and bits in `include/private/registers.h` are hardware facts, checked
-  against QEMU 10.0.0's `hw/net/rtl8139.c` (MIT-style licence) and, for the PHY status register of
-  the gigabit chips, FreeBSD's `sys/dev/rl/if_rlreg.h`. No code was copied from either.
+- `src/transport.c`, `src/rtl8139.c` and `src/rings.c` are written for this driver. Register
+  offsets, bits and chip behaviour are hardware facts, checked against QEMU 10.0.0's
+  `hw/net/rtl8139.c` (MIT-style licence) and, for the registers and descriptor bits that differ on
+  the later chips, FreeBSD's `sys/dev/rl/if_rlreg.h`. No code was copied from either. Some values
+  have not been checked against a datasheet or hardware, including the shifted receive error bits
+  of the gigabit chips.
 
 ## References for the transport
 

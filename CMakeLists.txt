@@ -20,6 +20,12 @@ target_include_directories(hardware_info PUBLIC include/private)
 target_link_libraries(hardware_info PUBLIC pcie)
 target_compile_options(hardware_info PRIVATE -Os -m68040 -fomit-frame-pointer -ffreestanding -fno-builtin -Wall -Wextra -Werror)
 
+# Emulator testing only: drive QEMU's 8139C+ in the original 8139 mode.
+option(RTL_TEST_FORCE_8139 "Treat an 8139C+ as an original 8139" OFF)
+if(RTL_TEST_FORCE_8139)
+    target_compile_definitions(hardware_info PRIVATE RTL_TEST_FORCE_8139)
+endif()
+
 add_executable(RealtekNetInfo src/info.c)
 target_link_libraries(RealtekNetInfo PRIVATE hardware_info)
 target_compile_options(RealtekNetInfo PRIVATE -Os -m68040 -Wall -Wextra -Werror)
@@ -36,6 +42,8 @@ add_executable(realteknet.device
     src/beginio.c
     src/pcie.c
     src/transport.c
+    src/rtl8139.c
+    src/rings.c
     src/reset.c
     src/unit.c
     src/sana.c

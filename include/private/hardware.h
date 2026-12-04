@@ -38,12 +38,16 @@ struct RtlHardware {
     UBYTE* dma;
     ULONG bus_address;
     ULONG speed;
-    BOOL online, engines, link, rx_fragment;
+    BOOL online, engines, link;
+    // The transmitter stopped on a failed frame and the controller must be restarted.
+    BOOL tx_halted;
     // Supplied by the unit task before the controller is started or stopped.
     void* context;
     void (*delay)(void* context, ULONG micros);
     struct RtlRing tx;
     UWORD rx_consumer, tx_producer, tx_consumer;
+    // 8139 mode: where the next frame starts in the receive buffer, and the one being delivered.
+    UWORD rx_offset, rx_length;
 };
 
 struct RtlLink {
