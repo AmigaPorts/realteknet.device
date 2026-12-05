@@ -16,7 +16,11 @@ LONG __attribute__((used, section(".text.entry"))) doNotExecute(void)
 }
 
 const char deviceName[] = LIBRARY_NAME;
+#ifdef RTL_ENABLE_UNTESTED
+static const char deviceId[] = VERSION_STRING " experimental";
+#else
 static const char deviceId[] = VERSION_STRING;
+#endif
 extern const UBYTE rom_end;
 static APTR deviceInit(struct RtlBase* base asm("d0"), BPTR seglist asm("a0"), struct ExecBase* SysBase asm("a6"));
 static BPTR deviceExpunge(struct RtlBase* base asm("a6"));
@@ -276,9 +280,9 @@ static APTR deviceInit(struct RtlBase* base asm("d0"), BPTR seglist asm("a0"), s
     ULONG number = 0;
     struct pci_dev* board = NULL;
 
-    // One unit per supported controller, in bus order.
+    // One unit per controller this build drives, in bus order.
     while ((board = pci_find_class(RTL_CLASS_ETHERNET, board))) {
-        if (rtlFamily(board, pci_read_config_byte(8, board)) == RTL_NONE) {
+        if (!rtlFamilyEnabled(rtlFamily(board, pci_read_config_byte(8, board)))) {
             continue;
         }
         struct RtlUnit* unit = AllocMem(sizeof(*unit), MEMF_PUBLIC | MEMF_CLEAR);

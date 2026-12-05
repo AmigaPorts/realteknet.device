@@ -20,6 +20,12 @@ target_include_directories(hardware_info PUBLIC include/private)
 target_link_libraries(hardware_info PUBLIC pcie)
 target_compile_options(hardware_info PRIVATE -Os -m68040 -fomit-frame-pointer -ffreestanding -fno-builtin -Wall -Wextra -Werror)
 
+# For hardware testers: also bind the chip families that have never been run.
+option(RTL_ENABLE_UNTESTED "Drive chip families that have never been run" OFF)
+if(RTL_ENABLE_UNTESTED)
+    target_compile_definitions(hardware_info PUBLIC RTL_ENABLE_UNTESTED)
+endif()
+
 # Emulator testing only: drive QEMU's 8139C+ in the original 8139 mode.
 option(RTL_TEST_FORCE_8139 "Treat an 8139C+ as an original 8139" OFF)
 if(RTL_TEST_FORCE_8139)

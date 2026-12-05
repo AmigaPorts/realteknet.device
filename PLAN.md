@@ -28,6 +28,9 @@ in QEMU first, then test the other chips on real hardware. Wi-Fi and USB chips a
 - `src/transport.c`: reset, interrupts, station address, link; dispatches to
   `src/rtl8139.c` (original mode) or `src/rings.c` (descriptor rings). `unit.c` and `sana.c`
   see only `include/private/transport.h`.
+- `rtlFamilyEnabled()` (`src/devices.c`) binds only the 8139 and 8139C+ families unless built
+  with `-DRTL_ENABLE_UNTESTED=ON`. CI also builds that version for testers. Enable a family by
+  default only after it has run on real hardware.
 - `-DRTL_TEST_FORCE_8139=ON` drives an 8139C+ in the original mode, for emulator testing only.
 
 ## Remaining work

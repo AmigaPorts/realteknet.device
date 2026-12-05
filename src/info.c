@@ -18,6 +18,10 @@ int main(void)
     unsigned found = 0;
     int result = 0;
 
+#ifdef RTL_ENABLE_UNTESTED
+    puts("Experimental build: chip families that have never been run are enabled");
+#endif
+
     while ((device = pci_find_class(RTL_CLASS_ETHERNET, device))) {
         if (device->vendor != RTL_VENDOR) {
             continue;
@@ -29,6 +33,12 @@ int main(void)
         ++found;
         printf("%04x:%04x rev %02x %s\n", device->vendor, device->device, revision, rtlFamilyName(family));
         if (family == RTL_NONE) {
+            continue;
+        }
+        if (!rtlFamilyEnabled(family)) {
+            puts("  Not driven: this chip family has never been run, so this build leaves it alone");
+            puts("  (the experimental build, RTL_ENABLE_UNTESTED=ON, will try it)");
+            result = result ? result : 5;
             continue;
         }
 

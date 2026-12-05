@@ -54,6 +54,23 @@ jobs:
         retention-days: 2
         archive: false
 
+    # For hardware testers only: not attached to releases.
+    - name: Build experimental version
+      shell: bash
+      run: |
+        cmake -B${{runner.workspace}}/build-experimental -S$GITHUB_WORKSPACE -DRTL_ENABLE_UNTESTED=ON -DM68K_CPU=custom -DM68K_FPU=custom -DM68K_CRT=custom -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_INSTALL_PREFIX:PATH=${{runner.workspace}}/install-experimental
+        cmake --build ${{runner.workspace}}/build-experimental --config $BUILD_TYPE -j$(nproc)
+        cmake --build ${{runner.workspace}}/build-experimental --config $BUILD_TYPE --target install
+        cd ${{runner.workspace}}/install-experimental
+        lha -c ${{runner.workspace}}/realteknet.device-experimental.lha *
+
+    - name: Upload experimental artifact
+      uses: actions/upload-artifact@v7
+      with:
+        path: ${{runner.workspace}}/realteknet.device-experimental.lha
+        retention-days: 14
+        archive: false
+
   deploy:
     runs-on: ubuntu-latest
     needs: build

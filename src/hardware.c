@@ -62,7 +62,7 @@ BOOL openRtl(struct RtlHardware* nic, struct Library* PCIEBase, struct pci_dev* 
     }
 #endif
 
-    if (family == RTL_NONE || !(pci_read_config_word(4, device) & 2) ||
+    if (!rtlFamilyEnabled(family) || !(pci_read_config_word(4, device) & 2) ||
         !findRegisters(PCIEBase, device, &address, &size)) {
         return FALSE;
     }
