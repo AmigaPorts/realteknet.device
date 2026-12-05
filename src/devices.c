@@ -35,13 +35,19 @@ enum RtlFamily rtlFamily(const struct pci_dev* device, UBYTE revision)
     return RTL_NONE;
 }
 
-// A chip the code has never run on could be left writing to memory anywhere, so it takes a
-// deliberate build to bind one. Move a family out of the gate once it has run on real hardware.
+BOOL rtlFamilyTested(enum RtlFamily family)
+{
+    return family == RTL_8139 || family == RTL_8139CPLUS;
+}
+
+// Code that has never run could leave a chip writing to memory anywhere, so it takes a
+// deliberate build to bind those families. Move one into rtlFamilyTested() after it has run on
+// real hardware. The 8139 families are there on the strength of emulator testing alone.
 BOOL rtlFamilyEnabled(enum RtlFamily family)
 {
 #ifdef RTL_ENABLE_UNTESTED
     return family != RTL_NONE;
 #else
-    return family == RTL_8139 || family == RTL_8139CPLUS;
+    return rtlFamilyTested(family);
 #endif
 }

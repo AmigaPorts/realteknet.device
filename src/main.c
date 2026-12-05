@@ -278,29 +278,35 @@ static APTR deviceInit(struct RtlBase* base asm("d0"), BPTR seglist asm("a0"), s
     }
 
     ULONG number = 0;
-    struct pci_dev* board = NULL;
+    struct pci_dev* board;
 
-    // One unit per controller this build drives, in bus order.
-    while ((board = pci_find_class(RTL_CLASS_ETHERNET, board))) {
-        if (!rtlFamilyEnabled(rtlFamily(board, pci_read_config_byte(8, board)))) {
-            continue;
-        }
-        struct RtlUnit* unit = AllocMem(sizeof(*unit), MEMF_PUBLIC | MEMF_CLEAR);
+    // One unit per controller this build drives. Tested families are numbered first, each group
+    // in bus order, so that their unit numbers are the same in the experimental build.
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        board = NULL;
+        while ((board = pci_find_class(RTL_CLASS_ETHERNET, board))) {
+            enum RtlFamily family = rtlFamily(board, pci_read_config_byte(8, board));
 
-        if (!unit) {
-            return base;
+            if (!rtlFamilyEnabled(family) || rtlFamilyTested(family) != (pass == 0)) {
+                continue;
+            }
+            struct RtlUnit* unit = AllocMem(sizeof(*unit), MEMF_PUBLIC | MEMF_CLEAR);
+
+            if (!unit) {
+                return base;
+            }
+            unit->base = base;
+            unit->board = board;
+            unit->number = number++;
+            unit->irq_signal = -1;
+            InitSemaphore(&unit->semaphore);
+            initializeList(&unit->openers);
+            initializeList(&unit->reads);
+            initializeList(&unit->writes);
+            initializeList(&unit->events);
+            initializeList(&unit->orphans);
+            AddTail(&base->units, &unit->node);
         }
-        unit->base = base;
-        unit->board = board;
-        unit->number = number++;
-        unit->irq_signal = -1;
-        InitSemaphore(&unit->semaphore);
-        initializeList(&unit->openers);
-        initializeList(&unit->reads);
-        initializeList(&unit->writes);
-        initializeList(&unit->events);
-        initializeList(&unit->orphans);
-        AddTail(&base->units, &unit->node);
     }
     return base;
 fail:

@@ -58,7 +58,9 @@ struct RtlLink {
 
 enum RtlFamily rtlFamily(const struct pci_dev* device, UBYTE revision);
 const char* rtlFamilyName(enum RtlFamily family);
-// FALSE for unknown chips and, unless built with RTL_ENABLE_UNTESTED, for families never run.
+// The families bound by every build: those that pass under emulation.
+BOOL rtlFamilyTested(enum RtlFamily family);
+// Whether this build drives the family: RTL_ENABLE_UNTESTED adds the ones never run.
 BOOL rtlFamilyEnabled(enum RtlFamily family);
 BOOL openRtl(struct RtlHardware* nic, struct Library* pci, struct pci_dev* device);
 void closeRtl(struct RtlHardware* nic);

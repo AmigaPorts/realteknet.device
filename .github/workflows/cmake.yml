@@ -54,14 +54,29 @@ jobs:
         retention-days: 2
         archive: false
 
-    # For hardware testers only: not attached to releases.
+  # For hardware testers only. A separate job, and not attached to releases, so that a failure
+  # here never holds one up.
+  experimental:
+    runs-on: ubuntu-latest
+    container:
+      image: amigadev/crosstools:m68k-amigaos
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: 'true'
+
+    - name: Whitelist the repo
+      run: |
+        git config --global --add safe.directory $GITHUB_WORKSPACE
+
     - name: Build experimental version
       shell: bash
       run: |
-        cmake -B${{runner.workspace}}/build-experimental -S$GITHUB_WORKSPACE -DRTL_ENABLE_UNTESTED=ON -DM68K_CPU=custom -DM68K_FPU=custom -DM68K_CRT=custom -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_INSTALL_PREFIX:PATH=${{runner.workspace}}/install-experimental
-        cmake --build ${{runner.workspace}}/build-experimental --config $BUILD_TYPE -j$(nproc)
-        cmake --build ${{runner.workspace}}/build-experimental --config $BUILD_TYPE --target install
-        cd ${{runner.workspace}}/install-experimental
+        cmake -B${{runner.workspace}}/build -S$GITHUB_WORKSPACE -DRTL_ENABLE_UNTESTED=ON -DM68K_CPU=custom -DM68K_FPU=custom -DM68K_CRT=custom -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_INSTALL_PREFIX:PATH=${{runner.workspace}}/install
+        cmake --build ${{runner.workspace}}/build --config $BUILD_TYPE -j$(nproc)
+        cmake --build ${{runner.workspace}}/build --config $BUILD_TYPE --target install
+        cd ${{runner.workspace}}/install
         lha -c ${{runner.workspace}}/realteknet.device-experimental.lha *
 
     - name: Upload experimental artifact
