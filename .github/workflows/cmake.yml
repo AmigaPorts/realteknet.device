@@ -77,7 +77,14 @@ jobs:
         cmake --build ${{runner.workspace}}/build --config $BUILD_TYPE -j$(nproc)
         cmake --build ${{runner.workspace}}/build --config $BUILD_TYPE --target install
         cd ${{runner.workspace}}/install
-        lha -c ${{runner.workspace}}/realteknet.device-experimental.lha *
+        lha -c ./realteknet.device-experimental.lha *
+
+    # The upload step sees the workspace under the container's own path. A working directory
+    # is translated to it; a path written in a script is not.
+    - name: Move experimental archive
+      shell: bash
+      working-directory: ${{runner.workspace}}/
+      run: mv -fv ${{runner.workspace}}/install/realteknet.device-experimental.lha .
 
     - name: Upload experimental artifact
       uses: actions/upload-artifact@v7
@@ -85,6 +92,7 @@ jobs:
         path: ${{runner.workspace}}/realteknet.device-experimental.lha
         retention-days: 14
         archive: false
+        if-no-files-found: error
 
   deploy:
     runs-on: ubuntu-latest
