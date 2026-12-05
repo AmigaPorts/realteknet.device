@@ -1,8 +1,8 @@
 # realteknet.device: handoff plan
 
 Skeleton created 2026-12-04 from intelgigabit.device `972e1b3`; transport written the same
-day. The repository is AmigaPorts/realteknet.device. Steps 1 and 2 below pass under QEMU's
-`rtl8139`. Nothing has run on real hardware.
+day. The repository is AmigaPorts/realteknet.device. The 8139C+ mode, and the original 8139
+mode forced on the same emulated chip, pass under QEMU's `rtl8139`. Nothing has run on real hardware.
 
 ## Goal
 

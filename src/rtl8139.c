@@ -6,8 +6,10 @@
 
 enum {
     RECEIVE_RING = 32768,
+    // The longest frame whose header is believed.
+    RECEIVE_LONGEST = 2048,
     // With wrapping disabled a frame starting near the end runs on past it.
-    RECEIVE_SLACK = 16 + 2048,
+    RECEIVE_SLACK = 16 + RECEIVE_LONGEST,
     TRANSMIT_SLOTS = 4,
     // The read pointer register holds an offset 16 bytes behind the real one.
     CAPR_BIAS = 16,
@@ -92,8 +94,7 @@ int buffer8139Receive(struct RtlHardware* nic, UBYTE** packet)
     }
 
     // The length includes the CRC. A bad header leaves no way to find the next frame.
-    if (!(header & RTL_RX_HEADER_OK) || length < ETHERNET_HEADER + ETHERNET_CRC ||
-        length > ETHERNET_MAXIMUM + ETHERNET_CRC) {
+    if (!(header & RTL_RX_HEADER_OK) || length < ETHERNET_HEADER + ETHERNET_CRC || length > RECEIVE_LONGEST) {
         write8(nic, RTL_CHIP_CMD, RTL_CMD_TX_ENABLE);
         startReceiver(nic);
         nic->rx_length = 0;
@@ -101,6 +102,10 @@ int buffer8139Receive(struct RtlHardware* nic, UBYTE** packet)
     }
 
     nic->rx_length = length;
+    // A good frame that is merely too long is skipped; those queued behind it are kept.
+    if (length > ETHERNET_MAXIMUM + ETHERNET_CRC) {
+        return 0;
+    }
     *packet = frame + 4;
     return length - ETHERNET_CRC;
 }

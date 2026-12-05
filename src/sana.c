@@ -562,11 +562,19 @@ void receivePackets(struct RtlUnit* unit)
     }
 }
 
+// The write has been answered with an error; count the frame as lost.
+static void accountFailedWrite(struct RtlUnit* unit, struct IOSana2Req* request)
+{
+    accountPacket(unit, request->ios2_PacketType,
+        request->ios2_DataLength + ((request->ios2_Req.io_Flags & SANA2IOF_RAW) ? 0 : 14), TRUE, TRUE);
+}
+
 // An original 8139 stops transmitting after a failed frame. Whatever was queued behind it will
 // not go out, so fail those requests and start the controller again.
 static void restartController(struct RtlUnit* unit)
 {
     struct ExecBase* SysBase = unit->base->exec_base;
+    BOOL link = unit->hardware.link;
 
     for (unsigned i = 0; i < RTL_RING_COUNT; ++i) {
         Disable();
@@ -574,6 +582,7 @@ static void restartController(struct RtlUnit* unit)
 
         unit->transmit[i] = NULL;
         if (request) {
+            accountFailedWrite(unit, request);
             replyRequest(unit, request, S2ERR_TX_FAILURE, S2WERR_RCVREL_HDW_ERR);
         }
         Enable();
@@ -582,6 +591,13 @@ static void restartController(struct RtlUnit* unit)
     unit->transmit_age = 0;
     if (!rtlStop(&unit->hardware) || !rtlStart(&unit->hardware, unit->address)) {
         unit->failed = TRUE;
+        return;
+    }
+
+    reportEvents(unit, S2EVENT_ERROR | S2EVENT_TX | S2EVENT_HARDWARE);
+    // Starting again reread the link, so the unit task would not see this change.
+    if (link != unit->hardware.link) {
+        reportEvents(unit, unit->hardware.link ? S2EVENT_CONNECT : S2EVENT_DISCONNECT);
     }
 }
 
@@ -603,6 +619,7 @@ void transmitPackets(struct RtlUnit* unit)
         unit->transmit[nic->tx_consumer] = NULL;
         nic->tx_consumer = (nic->tx_consumer + 1) % nic->tx.size;
         if (request && failed) {
+            accountFailedWrite(unit, request);
             replyRequest(unit, request, S2ERR_TX_FAILURE, S2WERR_TOO_MANY_RETRIES);
         } else if (request) {
             ++unit->stats.PacketsSent;
@@ -611,6 +628,9 @@ void transmitPackets(struct RtlUnit* unit)
             replyRequest(unit, request, 0, 0);
         }
         Enable();
+        if (failed) {
+            reportEvents(unit, S2EVENT_ERROR | S2EVENT_TX);
+        }
     }
     if (nic->tx_halted) {
         restartController(unit);
