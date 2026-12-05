@@ -26,6 +26,22 @@ struct RtlRing {
     UWORD size;
 };
 
+// Counted since the unit last came online, for S2_GETSPECIALSTATS.
+struct NicCounters {
+    // By the driver.
+    ULONG interrupts, bad_multicast, tx_dropped;
+    ULONG rx_length_errors, rx_fragmented, rx_other_errors, rx_buffer_errors;
+    // By the controller; which of these it can supply depends on the family.
+    ULONG rx_missed, rx_hardware_bad, rx_align_errors;
+    ULONG retries, fifo_underruns, single_collisions, multiple_collisions;
+};
+
+// The running totals in a 8139C+ or later chip's counter dump, as last read.
+struct RtlTally {
+    ULONG rx_errors, single_collisions, multiple_collisions;
+    UWORD missed, align_errors, underruns;
+};
+
 struct RtlHardware {
     struct Library* pci;
     struct pci_dev* device;
@@ -45,6 +61,12 @@ struct RtlHardware {
     void* context;
     void (*delay)(void* context, ULONG micros);
     struct RtlRing tx;
+    struct NicCounters count;
+    struct RtlTally tally;
+    // Whether tally holds a starting point, and whether the controller has ever supplied a dump.
+    BOOL counting, dumps;
+    // A counter dump has been requested and not yet collected.
+    BOOL dumping;
     UWORD rx_consumer, tx_producer, tx_consumer;
     // 8139 mode: where the next frame starts in the receive buffer, and the one being delivered.
     UWORD rx_offset, rx_length;

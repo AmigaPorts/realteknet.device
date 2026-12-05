@@ -65,6 +65,8 @@ unsigned buffer8139TxCompleted(struct RtlHardware* nic)
             break;
         }
         ++completed;
+        nic->count.retries += (status & RTL_TSD_COLLISIONS) >> RTL_TSD_COLLISION_SHIFT;
+        nic->count.fifo_underruns += !!(status & RTL_TSD_UNDERRUN);
         if (!(status & RTL_TSD_OK)) {
             // The transmitter stops here; later slots will not complete without a restart.
             nic->tx_halted = TRUE;
@@ -95,6 +97,7 @@ int buffer8139Receive(struct RtlHardware* nic, UBYTE** packet)
 
     // The length includes the CRC. A bad header leaves no way to find the next frame.
     if (!(header & RTL_RX_HEADER_OK) || length < ETHERNET_HEADER + ETHERNET_CRC || length > RECEIVE_LONGEST) {
+        ++nic->count.rx_other_errors;
         write8(nic, RTL_CHIP_CMD, RTL_CMD_TX_ENABLE);
         startReceiver(nic);
         nic->rx_length = 0;
@@ -104,6 +107,7 @@ int buffer8139Receive(struct RtlHardware* nic, UBYTE** packet)
     nic->rx_length = length;
     // A good frame that is merely too long is skipped; those queued behind it are kept.
     if (length > ETHERNET_MAXIMUM + ETHERNET_CRC) {
+        ++nic->count.rx_length_errors;
         return 0;
     }
     *packet = frame + 4;

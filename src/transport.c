@@ -102,12 +102,15 @@ BOOL rtlStart(struct RtlHardware* nic, const UBYTE address[6])
     nic->tx_producer = 0;
     nic->tx_consumer = 0;
     nic->tx_halted = FALSE;
+    nic->counting = FALSE;
+    nic->dumping = FALSE;
 
     if (!(usesRings(nic) ? ringStart(nic) : buffer8139Start(nic))) {
         return FALSE;
     }
 
     nic->online = TRUE;
+    rtlSampleCounters(nic);
     write16(nic, RTL_INTR_MASK, INTERRUPTS);
     return rtlUpdateLink(nic);
 }
@@ -118,13 +121,21 @@ BOOL rtlStop(struct RtlHardware* nic)
         return TRUE;
     }
 
+    // Resetting loses whatever has not been collected.
+    rtlSampleCounters(nic);
+
     // Offline first, so the interrupt server cannot unmask again.
     nic->online = FALSE;
     write16(nic, RTL_INTR_MASK, 0);
     if (!reset(nic)) {
         return FALSE;
     }
+    // A dump the reset did not cancel could still write to memory about to be released.
+    if (nic->dumping && (read32(nic, RTL_DUMP_COUNTERS) & RTL_DUMP_START)) {
+        return FALSE;
+    }
 
+    nic->dumping = FALSE;
     nic->engines = FALSE;
     (void)rtlSetAddress(nic, nic->mac);
     return TRUE;
@@ -154,6 +165,8 @@ BOOL rtlInterrupt(struct RtlHardware* nic)
     if (status == 0xffff || !(status & INTERRUPTS)) {
         return FALSE;
     }
+
+    ++nic->count.interrupts;
 
     // A message-signalled interrupt is only raised again once nothing enabled is pending, so mask
     // while acknowledging: an event that slips in between then raises a new one on unmasking.

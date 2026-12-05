@@ -6,6 +6,7 @@
 enum {
     RTL_IDR0 = 0x00,     // station address, six bytes
     RTL_MAR0 = 0x08,     // multicast filter, eight bytes
+    RTL_DUMP_COUNTERS = 0x10, // ring mode: counter dump address, 64 bit, and the command bit
     RTL_TSD0 = 0x10,     // 8139 mode: four transmit status registers
     RTL_TSAD0 = 0x20,    // 8139 mode: four transmit buffer addresses
     RTL_TNPDS = 0x20,    // ring mode: transmit descriptor ring address, 64 bit
@@ -17,6 +18,7 @@ enum {
     RTL_INTR_STATUS = 0x3e,
     RTL_TX_CONFIG = 0x40, // 32 bit; its upper bits identify the chip
     RTL_RX_CONFIG = 0x44,
+    RTL_MISSED = 0x4c, // 8139 family: missed frames, 24 bits, cleared by writing
     RTL_CFG9346 = 0x50,
     RTL_MEDIA_STATUS = 0x58,       // 8139 family
     RTL_BASIC_MODE_CONTROL = 0x62, // 8139 family
@@ -63,7 +65,11 @@ enum {
 
     // 8139 mode transmit status and receive header.
     RTL_TSD_OWN = 0x2000,
+    RTL_TSD_UNDERRUN = 0x4000,
     RTL_TSD_OK = 0x8000,
+    RTL_TSD_COLLISIONS = 0x0f000000, // retries before the frame went out or was given up
+    RTL_TSD_COLLISION_SHIFT = 24,
+    RTL_DUMP_START = 0x08,
     RTL_TSD_OUT_OF_WINDOW = 0x20000000,
     RTL_TSD_ABORTED = 0x40000000,
     RTL_TSD_EARLY_256 = 8 << 16,

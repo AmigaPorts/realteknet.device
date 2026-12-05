@@ -97,6 +97,7 @@ enum {
 };
 
 void flushRequests(struct RtlUnit* unit, struct RtlOpener* opener, ULONG which, BYTE error, ULONG wire);
+void fillSpecialStats(struct RtlUnit* unit, struct Sana2SpecialStatHeader* header);
 void beginIO(struct IOSana2Req* request asm("a1"), struct RtlBase* base asm("a6"));
 LONG abortIO(struct IOSana2Req* request asm("a1"), struct RtlBase* base asm("a6"));
 void replyRequest(struct RtlUnit* unit, struct IOSana2Req* request, BYTE error, ULONG wire);

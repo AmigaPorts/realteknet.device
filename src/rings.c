@@ -145,8 +145,16 @@ int ringReceive(struct RtlHardware* nic, UBYTE** packet)
     // A frame too long for one buffer arrives in pieces, none of which is both first and last.
     BOOL whole = (status & (RTL_DESC_FIRST | RTL_DESC_LAST)) == (RTL_DESC_FIRST | RTL_DESC_LAST);
 
-    if (!whole || (status & error) || length < ETHERNET_HEADER + ETHERNET_CRC ||
-        length > ETHERNET_MAXIMUM + ETHERNET_CRC) {
+    if (!whole) {
+        ++nic->count.rx_fragmented;
+        return 0;
+    }
+    if (status & error) {
+        ++nic->count.rx_other_errors;
+        return 0;
+    }
+    if (length < ETHERNET_HEADER + ETHERNET_CRC || length > ETHERNET_MAXIMUM + ETHERNET_CRC) {
+        ++nic->count.rx_length_errors;
         return 0;
     }
 

@@ -53,6 +53,8 @@ add_executable(realteknet.device
     src/reset.c
     src/unit.c
     src/sana.c
+    src/stats.c
+    src/counters.c
 )
 
 set_source_files_properties(src/beginio.c PROPERTIES

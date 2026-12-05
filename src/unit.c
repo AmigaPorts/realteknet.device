@@ -141,6 +141,8 @@ void unitTask(void)
             BOOL before = unit->hardware.link;
 
             if (tick) {
+                // The 16-bit counts in a counter dump lose events if over 65535 arrive between samples.
+                rtlSampleCounters(&unit->hardware);
                 if (!rtlUpdateLink(&unit->hardware)) {
                     unit->failed = TRUE;
                 }

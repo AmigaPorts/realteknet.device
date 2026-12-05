@@ -54,6 +54,34 @@ Testers with an 810x, 8169 or 8168 can build with `-DRTL_ENABLE_UNTESTED=ON`, or
 - Units for the 8139 families are numbered first, so those cards keep their numbers; the
   other chips follow. The experimental version says so in its ID string.
 
+## Statistics
+
+`S2_GETGLOBALSTATS` includes in `Overruns` the frames the controller had no room for, and in
+`BadData` the bad frames it counted itself, where it reports them. `S2_GETSPECIALSTATS` returns
+the records below, counted since the unit last came online. A record the controller cannot
+supply is left out rather than reported as zero. Show each record's name string: the low
+sixteen bits alone are not unique across drivers.
+
+The first three are the standard Ethernet statistics. The others use the identifiers and names
+of [genet.device](https://github.com/rondoval/emu68-genet-driver), where the meaning matches.
+All identifiers are in `include/private/specialstats.h`; add `0x00010000` to the numbers below.
+
+| ID | Name | Supplied by |
+|---|---|---|
+| `0x0000` | Bad multicasts: multicast frames in nobody's list, while no opener is promiscuous | all |
+| `0x0001` | Retries | 8139 |
+| `0x0002` | FIFO underruns | all |
+| `0x1000` | `rx_overruns` | all |
+| `0x1004`, `0x1006`-`0x1008` | `rx_length_errors`, `rx_other_errors`, `rx_orphan`, `rx_buffer_errors` | all |
+| `0x1005` | `rx_fragmented` | 8139C+ and later |
+| `0x1010`, `0x1014` | `tx_dropped`, `irq0_count` (all interrupts) | all |
+| `0x1106`, `0x1147`, `0x1148` | `hw_rx_align_err`, `hw_tx_single_col`, `hw_tx_multi_col` | 8139C+ and later |
+
+On the 8139C+ and later, FIFO underruns, `rx_overruns` and the last row come from the chip's
+counter dump, and are left out if it never completes. The dump's missed-frame, alignment and
+underrun counts are 16 bits wide and sampled once a second, so a faster rate is under-counted. Under QEMU the dump completes; none of the
+error counts has been seen to rise there or on hardware.
+
 ## Installing with Roadshow
 
 Copy `realteknet.device` to `DEVS:Networks/` and `NetInterfaces/RealtekNet` to
